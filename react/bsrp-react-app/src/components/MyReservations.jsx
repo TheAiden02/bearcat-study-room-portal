@@ -1,5 +1,25 @@
 import { formatDate, formatTime } from '../utils/ReservationUtils';
 
+// Retrieve the signed-in student's reservations from the API
+// TODO: Connect to authentication token once API login is implemented
+async function fetchMyReservations(token) {
+  const response = await fetch(
+    "http://127.0.0.1:8000/get_my_reservations",
+    {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+      }
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch reservations: ${response.status} ${response.statusText}`);
+  }
+
+  return await response.json();
+}
+
 // Lists the signed-in student's upcoming and previous reservations
 function MyReservations({ reservations, rooms, onEdit, onCancel }) {
   const now = new Date();

@@ -10,6 +10,32 @@ import {
   toInputValue,
 } from '../utils/ReservationUtils';
 
+// Send a new reservation request to the API
+// TODO: Connect to authentication token once API login is implemented
+async function requestReservation(token, roomId, start, end) {
+  const response = await fetch(
+    "http://127.0.0.1:8000/request_reservation",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        room_id: roomId,
+        start_datetime: start.toISOString(),
+        end_datetime: end.toISOString(),
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to request reservation: ${response.status} ${response.statusText}`);
+  }
+
+  return await response.json();
+}
+
 const NOISE_OPTIONS = ['Quiet', 'Moderate', 'Group Discussion'];
 const DURATION_OPTIONS = [30, 60, 90, 120, 150, 180, 210, 240];
 
