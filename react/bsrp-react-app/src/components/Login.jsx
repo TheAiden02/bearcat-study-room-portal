@@ -1,33 +1,69 @@
 import { useState } from 'react';
 import { ADMIN_CREDENTIALS, STUDENT_PASSWORD, students } from '../data/DummyData';
 
-// Sign-in page with hard-coded credentials
+{/* Sign-in page with hard-coded credentials */}
 function Login({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  // Validate credentials against dummy data
-  const handleSubmit = (event) => {
+  {/* Validate credentials against dummy data */}
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    setError('');
+    setLoading(true);
+
     const enteredName = username.trim().toLowerCase();
 
-    // Bearcat/Admin signs in as the first student so reservations have an owner
-    if (enteredName === ADMIN_CREDENTIALS.username.toLowerCase() && password === ADMIN_CREDENTIALS.password) {
-      onLogin(students[0]);
+    {/* Bearcat/Admin signs in as the first student so reservations have an owner */}
+    {/*Checks admin credentials */}
+    const isAdmin =
+      enteredName === ADMIN_CREDENTIALS.username.toLowerCase() && 
+      password === ADMIN_CREDENTIALS.password;
+
+    {/* Student login name is firstName + "Admin" (e.g. ElijahAdmin); the ER Username also works */}
+    {/*Finds the student or assigns the first student to admin */}
+    const student = isAdmin
+      ? students[0]
+      : students.find(
+          (item) =>
+            enteredName === `${item.FirstName}Admin`.toLowerCase() || 
+            enteredName === item.Username.toLowerCase()
+        );
+
+    {/* Validate student credentials */}
+    if (!student || (!isAdmin && password !== STUDENT_PASSWORD)) {
+      setError('Username or password is incorrect.');
+      setLoading(false);
       return;
     }
 
-    // Student login name is firstName + "Admin" (e.g. ElijahAdmin); the ER Username also works
-    const student = students.find(
-      (item) =>
-        enteredName === `${item.FirstName}Admin`.toLowerCase() || enteredName === item.Username
-    );
-    if (student && password === STUDENT_PASSWORD) {
+    try {
+      const response = await fetch('http://localhost:8000/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json', 
+        },
+        body: JSON.stringify({ 
+          user_email: student.UCEmail,
+        }),
+    });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.detail || 'Login failed.');
+        return;
+      }
+
       onLogin(student);
-      return;
+
+    } catch (error) {
+      setError('An error occurred during login. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    setError('Username or password is incorrect.');
   };
 
   return (
@@ -57,7 +93,15 @@ function Login({ onLogin }) {
         />
 
         {error && <p className="form-error" role="alert">{error}</p>}
-        <button type="submit" className="btn btn-primary">Sign in</button>
+
+        {/* Button is disabled when loading to prevent multiple submissions */}
+        <button 
+          type="submit" 
+          className="btn btn-primary"
+          disabled={loading}
+        >
+          {loading ? 'Signing in...' : 'Sign In'}
+        </button>
       </form>
     </main>
   );
