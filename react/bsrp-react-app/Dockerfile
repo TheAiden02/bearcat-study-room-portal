@@ -1,4 +1,4 @@
-# Local/optional image only: production goes to Azure Static Web Apps (see .github/workflows/deploy-web.yml).
+# Local/optional image only: production is S3 + CloudFront (see .github/workflows/deploy-web.yml).
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

@@ -9,13 +9,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write   # lets the job log in to Azure with OIDC
+  id-token: write   # lets the job assume the AWS role with OIDC
   contents: read
 
 env:
   APP_DIR: react/bsrp-react-app
-  SWA_NAME: swa-bearcat-web
-  RESOURCE_GROUP: bearcat-study-portal
+  AWS_REGION: us-east-2
+  AWS_ROLE_ARN: arn:aws:iam::558316687435:role/bearcat-github-deploy
+  S3_BUCKET: bearcat-web-558316687435
+  CLOUDFRONT_DISTRIBUTION_ID: E2Z1VCC5Z262KI
 
 jobs:
   build-and-deploy:
@@ -31,28 +33,20 @@ jobs:
 
       - name: Build
         working-directory: ${{ env.APP_DIR }}
+        env:
+          VITE_API_URL: https://d6uizfwm0md28.cloudfront.net/api
         run: |
           npm ci
           npm run build
 
-      - name: Azure login (OIDC)
-        uses: azure/login@v2
+      - name: AWS login (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Get Static Web App deployment token
-        run: |
-          TOKEN=$(az staticwebapp secrets list -n "$SWA_NAME" -g "$RESOURCE_GROUP" \
-                  --query properties.apiKey -o tsv)
-          echo "::add-mask::$TOKEN"
-          echo "SWA_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+      - name: Upload to S3
+        run: aws s3 sync "$APP_DIR/dist" "s3://$S3_BUCKET" --delete
 
-      - name: Deploy
-        uses: Azure/static-web-apps-deploy@v1
-        with:
-          azure_static_web_apps_api_token: ${{ env.SWA_TOKEN }}
-          action: upload
-          app_location: ${{ env.APP_DIR }}/dist
-          skip_app_build: true
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths "/*"
