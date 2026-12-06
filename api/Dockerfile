@@ -13,7 +13,7 @@ COPY . .
 RUN useradd --create-home appuser
 USER appuser
 
-# Container Apps ingress target port must match this
+# Port the API listens on (EC2 security group and CloudFront origin use 8000)
 EXPOSE 8000
 
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

@@ -1,0 +1,42 @@
+name: deploy-api
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'database/**'
+      - 'docker-compose.yml'
+      - '.github/workflows/deploy-api.yml'
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # lets the job assume the AWS role with OIDC
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+  AWS_ROLE_ARN: arn:aws:iam::558316687435:role/bearcat-github-deploy
+  INSTANCE_ID: i-0be11067b76ef3760
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: AWS login (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # The EC2 instance has the repo cloned at /opt/bearcat; rebuild and restart the api + db there.
+      - name: Deploy on EC2 via SSM
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --parameters 'commands=["set -e","cd /opt/bearcat","git fetch origin main","git reset --hard origin/main","docker compose up -d --build db api","docker image prune -f"]' \
+            --query Command.CommandId --output text)
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID"
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
+            --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
