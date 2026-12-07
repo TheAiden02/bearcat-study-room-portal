@@ -8,6 +8,10 @@ import uuid
 import jwt
 import os
 import psycopg2
+import psycopg2.extras
+
+# Lets uuid.UUID values be passed as query parameters and read back from UUID columns
+psycopg2.extras.register_uuid()
 
 
 app = FastAPI()
@@ -38,9 +42,9 @@ class BookReservationRequest(BaseModel):
 
 
 class GetMyReservationsRequest(BaseModel):
-    room_id: int = None
-    start_datetime: datetime = None
-    end_datetime: datetime = None
+    room_id: int | None = None
+    start_datetime: datetime | None = None
+    end_datetime: datetime | None = None
 
 
 class UpdateReservationRequest(BaseModel):
@@ -92,7 +96,7 @@ def validate_user(user_email):
     try:
         with conn:
             with conn.cursor() as cur:
-                cur.execute(sql, user_email)
+                cur.execute(sql, (user_email,))
                 result = cur.fetchone()
     except:
         raise HTTPException(500, "validate_user(): database error")
@@ -114,7 +118,7 @@ def validate_room_ID(room_id):
     try:
         with conn:
             with conn.cursor() as cur:
-                cur.execute(sql, room_id)
+                cur.execute(sql, (room_id,))
                 result = cur.fetchone()
     except:
         raise HTTPException(500, "validate_room_ID(): database error")
@@ -199,7 +203,7 @@ def login(request: LoginRequest):
     expiration = datetime.now(timezone.utc) + timedelta(minutes=TOKEN_LIFETIME_MIN)
 
     token_data = {
-        "usr": request.user_email,
+        "sub": request.user_email,
         "exp": expiration
     }
 
@@ -279,14 +283,14 @@ def request_reservation(request: BookReservationRequest, current_user: str = Dep
 
     # Book reservation
     sql = """
-        INSERT INTO Reservation (ReservationID, UCEmail, RoomID, StartDateTime, EndDateTime)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO Reservation (ReservationID, UCEmail, RoomID, StartDateTime, EndDateTime, ReservationStatus)
+        VALUES (%s, %s, %s, %s, %s, %s)
     """
     reservation_id = uuid.uuid4()
     conn = get_db_conn()
     try:
         with conn:
-            with conn.cursor as cur:
+            with conn.cursor() as cur:
                 cur.execute(
                     sql,
                     (
@@ -295,6 +299,7 @@ def request_reservation(request: BookReservationRequest, current_user: str = Dep
                         request.room_id,
                         request.start_datetime,
                         request.end_datetime,
+                        "Confirmed",
                     ),
                 )
     except:
@@ -310,15 +315,15 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
     # TODO: verify that the user sending the request is also the owner of the reservation
 
     # Validate incoming data
-    if request.user_email and not validate_user(request.user_email):
-        raise HTTPException(400, f"User {request.user_email} could not be found")
+    if not validate_user(current_user):
+        raise HTTPException(400, f"User {current_user} could not be found")
 
-    if request.new_room_id and not validate_room_ID(request.room_id):
+    if request.new_room_id and not validate_room_ID(request.new_room_id):
         raise HTTPException(
-            400, f"A room with ID {request.room_id} could not be found"
+            400, f"A room with ID {request.new_room_id} could not be found"
         )
 
-    if request.new_start_datetime ^ request.new_end_datetime:
+    if bool(request.new_start_datetime) != bool(request.new_end_datetime):
         raise HTTPException(
             400, f"new_start_datetime and new_end_datetime must be sent together."
         )
@@ -331,7 +336,7 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
     try:
         with conn:
             with conn.cursor() as cur:
-                cur.execute(sql, request.reservation_id)
+                cur.execute(sql, (request.reservation_id,))
                 result = cur.fetchone()
     except:
         raise HTTPException(500, "Database error")
@@ -343,35 +348,26 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
             400, "Update reservation failed. ReservationID could not be found"
         )
 
-    # Update the reservation
-    param_str = []
-    col_vals = []
-    col_names = []
-
-    # This dynamically builds the parameter string and parameter list because most of the
-    # fields are optional
-    for attr, value in vars(request).items():
-        if value:
-            param_str.append("%s")
-            col_vals.append(value)
-            if attr == "new_room_id":
-                col_names.append("RoomID")
-            elif attr == "new_start_datetime":
-                col_names.append("StartDateTime")
-            elif attr == "new_end_datetime":
-                col_names.append("EndDateTime")
+    # Update the reservation. Most fields are optional, so only set the ones that were sent.
+    # Column names come from this fixed list, never from the request.
+    updates = {
+        "RoomID": request.new_room_id,
+        "StartDateTime": request.new_start_datetime,
+        "EndDateTime": request.new_end_datetime,
+    }
+    updates = {column: value for column, value in updates.items() if value}
+    if not updates:
+        raise HTTPException(400, "Nothing to update")
 
     sql = f"""
-        UPDATE Reservation SET ({", ".join(param_str)}) = ({", ".join(param_str)})
+        UPDATE Reservation SET {", ".join(f"{column} = %s" for column in updates)}
         WHERE ReservationID = %s
     """
     conn = get_db_conn()
     try:
         with conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    "sql", col_names.extend(col_vals).append(request.reservation_id)
-                )
+                cur.execute(sql, [*updates.values(), request.reservation_id])
     except:
         raise HTTPException(500, "Database error. The reservation could not be updated")
     finally:
@@ -381,7 +377,7 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
 
 
 @app.get("/get_my_reservations")
-def get_my_reservations(request: GetMyReservationsRequest, current_user: str = Depends(get_current_user)):
+def get_my_reservations(request: GetMyReservationsRequest = Depends(), current_user: str = Depends(get_current_user)):
     if current_user and not validate_user(current_user):
         raise HTTPException(400, f"User {current_user} could not be found")
 
@@ -400,6 +396,10 @@ def get_my_reservations(request: GetMyReservationsRequest, current_user: str = D
         sql += " AND UCEmail = %s"
         query_args.append(current_user)
 
+    if request.room_id:
+        sql += " AND RoomID = %s"
+        query_args.append(request.room_id)
+
     if request.start_datetime:
         sql += " AND StartDateTime > %s"
         query_args.append(request.start_datetime)
@@ -416,5 +416,7 @@ def get_my_reservations(request: GetMyReservationsRequest, current_user: str = D
                 result = cur.fetchall()
     except:
         raise HTTPException(500, "Database error")
+    finally:
+        conn.close()
 
     return result
