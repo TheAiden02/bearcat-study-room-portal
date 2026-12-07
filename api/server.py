@@ -95,7 +95,7 @@ def validate_user(user_email):
                 cur.execute(sql, user_email)
                 result = cur.fetchone()
     except:
-        raise HTTPException("500", "validate_user(): database error")
+        raise HTTPException(500, "validate_user(): database error")
     finally:
         conn.close()
 
@@ -117,7 +117,7 @@ def validate_room_ID(room_id):
                 cur.execute(sql, room_id)
                 result = cur.fetchone()
     except:
-        raise HTTPException("500", "validate_room_ID(): database error")
+        raise HTTPException(500, "validate_room_ID(): database error")
     finally:
         conn.close()
 
@@ -192,7 +192,7 @@ async def websocket_endpoint(websocket: WebSocket):
 def login(request: LoginRequest):
     user_exists = validate_user(request.user_email)
     if not user_exists:
-        raise HTTPException("401", "Invalid username or password")
+        raise HTTPException(401, "Invalid username or password")
 
     # TODO: validate password
 
@@ -211,7 +211,7 @@ def login(request: LoginRequest):
 def signup(request: SignupRequest):
     if validate_user(request.user_email):
         raise HTTPException(
-            "400", "Cannot create user. Username has already been taken."
+            400, "Cannot create user. Username has already been taken."
         )
 
     # TODO: Consider adding pattern-matching email validation
@@ -228,7 +228,7 @@ def signup(request: SignupRequest):
                     sql, (request.user_email, request.first_name, request.last_name)
                 )
     except:
-        raise HTTPException("500", "Database error. User was not created")
+        raise HTTPException(500, "Database error. User was not created")
     finally:
         conn.close()
 
@@ -239,11 +239,11 @@ def signup(request: SignupRequest):
 def request_reservation(request: BookReservationRequest, current_user: str = Depends(get_current_user)):
     # Validate room id, user email
     if not validate_user(current_user):
-        raise HTTPException("400", f"User {current_user} could not be found.")
+        raise HTTPException(400, f"User {current_user} could not be found.")
 
     if not validate_room_ID(request.room_id):
         raise HTTPException(
-            "400", f"A room with ID {request.room_id} could not be found"
+            400, f"A room with ID {request.room_id} could not be found"
         )
 
     # Check for reservation availability
@@ -311,16 +311,16 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
 
     # Validate incoming data
     if request.user_email and not validate_user(request.user_email):
-        raise HTTPException("400", f"User {request.user_email} could not be found")
+        raise HTTPException(400, f"User {request.user_email} could not be found")
 
     if request.new_room_id and not validate_room_ID(request.room_id):
         raise HTTPException(
-            "400", f"A room with ID {request.room_id} could not be found"
+            400, f"A room with ID {request.room_id} could not be found"
         )
 
     if request.new_start_datetime ^ request.new_end_datetime:
         raise HTTPException(
-            "400", f"new_start_datetime and new_end_datetime must be sent together."
+            400, f"new_start_datetime and new_end_datetime must be sent together."
         )
 
     # Confirm that the reservation exists
@@ -383,11 +383,11 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
 @app.get("/get_my_reservations")
 def get_my_reservations(request: GetMyReservationsRequest, current_user: str = Depends(get_current_user)):
     if current_user and not validate_user(current_user):
-        raise HTTPException("400", f"User {current_user} could not be found")
+        raise HTTPException(400, f"User {current_user} could not be found")
 
     if request.room_id and not validate_room_ID(request.room_id):
         raise HTTPException(
-            "400", f"A room with ID {request.room_id} could not be found"
+            400, f"A room with ID {request.room_id} could not be found"
         )
 
     query_args = []
