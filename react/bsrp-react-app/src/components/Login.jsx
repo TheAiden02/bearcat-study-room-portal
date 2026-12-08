@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { ADMIN_CREDENTIALS, STUDENT_PASSWORD, students } from '../data/DummyData';
 
+// Set at build time (see deploy-web.yml and docker-compose.yml); falls back to a local API
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+
 {/* Sign-in page with hard-coded credentials */}
 function Login({ onLogin }) {
   const [username, setUsername] = useState('');
@@ -40,7 +43,7 @@ function Login({ onLogin }) {
     }
 
     try {
-      const response = await fetch('http://localhost:8000/login', {
+      const response = await fetch(`${API_URL}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json', 
