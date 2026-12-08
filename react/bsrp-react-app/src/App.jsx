@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import './App.css';
 import Login from './components/Login';
+import Signup from './components/Signup';
 import MyReservations from './components/MyReservations';
 import ReservationNewEdit from './components/ReservationNewEdit.jsx';
 import ErrorModal from './components/ErrorModal';
@@ -19,6 +20,7 @@ const getNextId = (reservations) => Math.max(0, ...reservations.map((item) => it
 // Homepage: availability filter, room selector and occupied/empty controls
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
+  const [showSignup, setShowSignup] = useState(false);
   const [view, setView] = useState('home'); // 'home' | 'reservations'
   const [reservations, setReservations] = useState(initialReservations);
   const [roomIndex, setRoomIndex] = useState(0);
@@ -110,7 +112,12 @@ function App() {
 
   /* ---------- Render ---------- */
 
-  if (!currentUser) return <Login onLogin={handleLogin} />;
+  if (!currentUser) {
+    if (showSignup) {
+      return <Signup onBackToLogin={() => setShowSignup(false)}  />;
+    }
+    return <Login onLogin={handleLogin} onSignup={() => setShowSignup(true)} />;
+  }
 
   const myReservations = reservations.filter((item) => item.UCEmail === currentUser.UCEmail);
   const statusClass = roomStatus ? `status-${roomStatus.label.toLowerCase()}` : '';

@@ -5,7 +5,7 @@ import { ADMIN_CREDENTIALS, STUDENT_PASSWORD, students } from '../data/DummyData
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 {/* Sign-in page with hard-coded credentials */}
-function Login({ onLogin }) {
+function Login({ onLogin, onSignup }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -105,6 +105,17 @@ function Login({ onLogin }) {
         >
           {loading ? 'Signing in...' : 'Sign In'}
         </button>
+
+        <div className="signup-link">
+          <p className="muted">Don't have an account?</p>
+           <button
+            type="button"
+            className="btn btn-outline"
+            onClick={onSignup}
+          >
+            Sign Up
+          </button>
+        </div>
       </form>
     </main>
   );

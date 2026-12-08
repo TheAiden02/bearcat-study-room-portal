@@ -157,7 +157,14 @@ input, select {
 .details dd { margin: 0; }
 
 /* Login */
-.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1rem;
+}
+
 .login-card {
   width: 100%;
   max-width: 380px;
@@ -168,4 +175,18 @@ input, select {
   display: flex;
   flex-direction: column;
 }
+
 .login-card .btn { margin-top: 1.25rem; }
+
+.login-card .signup-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.signup-link .btn {
+  margin-top: 0;
+}
