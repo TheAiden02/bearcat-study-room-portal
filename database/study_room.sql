@@ -8,3 +8,11 @@ CREATE TABLE StudyRoom (
     HasWhiteboard BOOLEAN DEFAULT FALSE,
     HasTV BOOLEAN DEFAULT FALSE
 );
+
+-- Starter rooms (same as the front end's DummyData)
+INSERT INTO StudyRoom (RoomNumber, Capacity, HasWhiteboard, HasTV) VALUES
+    ('512', 4, TRUE, FALSE),
+    ('514', 6, TRUE, TRUE),
+    ('522', 2, FALSE, FALSE),
+    ('613', 8, TRUE, TRUE),
+    ('624', 4, FALSE, TRUE);
