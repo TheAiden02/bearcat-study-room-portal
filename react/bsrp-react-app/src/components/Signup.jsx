@@ -7,8 +7,9 @@ function Signup({ onSignup, onBackToLogin }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
 
@@ -27,6 +28,40 @@ function Signup({ onSignup, onBackToLogin }) {
       return;
     }
 
+    setLoading(true);
+
+    {/* Sends student registration information to the backend */}
+    {/* Doesn't send password due to backend currentlynot storing passwords */}
+
+    try {
+        const response = await fetch('http://localhost:8000/signup', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                first_name: firstName.trim(),
+                last_name: lastName.trim(),
+                user_email: email.trim().toLowerCase(),
+            }),
+        });
+        
+        const data = await response.json().catch(() => null);
+        
+        {/* Displays error message if the signup request fails */}
+        if (!response.ok) {
+            setError(typeof data.detail === 'string' ? data.detail : 'Signup failed.');
+            return;
+        }
+
+        {/* Returns to login page after successful signup */}
+        onBackToLogin();
+        
+        } catch (error) {
+            setError('An error occured during signup. Please try again.');
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
@@ -87,8 +122,13 @@ function Signup({ onSignup, onBackToLogin }) {
 
                 {error && <p className="form-error" role="alert">{error}</p>}
 
-                <button type="submit" className="btn btn-primary">
-                    Sign Up
+                {/* Button is disabled when loading to prevent multiple submissions */}
+                <button 
+                    type="submit" 
+                    className="btn btn-primary"
+                    disabled={loading}
+                >
+                    {loading ? 'Signing up...' : 'Sign Up'}
                 </button>
 
                 <button
