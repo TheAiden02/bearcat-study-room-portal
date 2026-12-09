@@ -10,33 +10,6 @@ import {
   toInputValue,
 } from '../utils/ReservationUtils';
 
-// Send a new reservation request to the API
-// TODO: Connect to authentication token once API login is implemented
-async function requestReservation(token, roomId, start, end) {
-  const response = await fetch(
-    "http://127.0.0.1:8000/request_reservation",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        room_id: roomId,
-        start_datetime: start.toISOString(),
-        end_datetime: end.toISOString(),
-      }),
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Failed to request reservation: ${response.status} ${response.statusText}`);
-  }
-
-  return await response.json();
-}
-
-const NOISE_OPTIONS = ['Quiet', 'Moderate', 'Group Discussion'];
 const DURATION_OPTIONS = [30, 60, 90, 120, 150, 180, 210, 240];
 
 const formatDuration = (minutes) => {
@@ -46,15 +19,12 @@ const formatDuration = (minutes) => {
 };
 
 // Confirmation pop-up used to create or edit a reservation
-function ReservationNewEdit({ room, reservation = null, initialStart, reservations, onConfirm, onCancel }) {
+function ReservationNewEdit({ room, reservation = null, initialStart, reservations, busy, onConfirm, onCancel }) {
   const isEdit = reservation !== null;
 
   const [startValue, setStartValue] = useState(toInputValue(isEdit ? reservation.StartTime : initialStart));
   const [duration, setDuration] = useState(
     isEdit ? getDurationMinutes(reservation.StartTime, reservation.EndTime) : 60
-  );
-  const [noisePreference, setNoisePreference] = useState(
-    isEdit ? reservation.NoisePreference : NOISE_OPTIONS[0]
   );
 
   // Derive end time and validate the requested range
@@ -83,8 +53,8 @@ function ReservationNewEdit({ room, reservation = null, initialStart, reservatio
     : [...DURATION_OPTIONS, duration].sort((a, b) => a - b);
 
   const handleConfirm = () => {
-    if (validationMessage) return;
-    onConfirm({ StartTime: start, EndTime: end, NoisePreference: noisePreference });
+    if (validationMessage || busy) return;
+    onConfirm({ StartTime: start, EndTime: end });
   };
 
   return (
@@ -129,7 +99,7 @@ function ReservationNewEdit({ room, reservation = null, initialStart, reservatio
         {validationMessage && <p className="form-error" role="alert">{validationMessage}</p>}
 
         <div className="modal-actions">
-          <button type="button" className="btn btn-primary" onClick={handleConfirm} disabled={Boolean(validationMessage)}>
+          <button type="button" className="btn btn-primary" onClick={handleConfirm} disabled={Boolean(validationMessage) || busy}>
             {isEdit ? 'Save changes' : 'Confirm'}
           </button>
           <button type="button" className="btn btn-outline" onClick={onCancel}>Cancel</button>
