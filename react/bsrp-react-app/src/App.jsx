@@ -5,7 +5,7 @@ import Signup from './components/Signup';
 import MyReservations from './components/MyReservations';
 import ReservationNewEdit from './components/ReservationNewEdit.jsx';
 import ErrorModal from './components/ErrorModal';
-import { initialReservations, studyRooms } from './data/DummyData';
+import { cancelReservation, createReservation, loadData, updateReservation } from './api';
 import Map from './components/Map';
 import {
   SLOT_MINUTES,
@@ -15,14 +15,15 @@ import {
   toInputValue,
 } from './utils/ReservationUtils';
 
-const getNextId = (reservations) => Math.max(0, ...reservations.map((item) => item.ReservationID)) + 1;
-
 // Homepage: availability filter, room selector and occupied/empty controls
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [showSignup, setShowSignup] = useState(false);
   const [view, setView] = useState('home'); // 'home' | 'reservations'
-  const [reservations, setReservations] = useState(initialReservations);
+  const [token, setToken] = useState(null);
+  const [studyRooms, setStudyRooms] = useState([]);
+  const [reservations, setReservations] = useState([]);
+  const [busy, setBusy] = useState(false); // true while a change is being saved
   const [roomIndex, setRoomIndex] = useState(0);
   const [filterValue, setFilterValue] = useState(() => toInputValue(ceilToSlot(new Date())));
   const [modal, setModal] = useState(null); // { type: 'reserve' | 'edit' | 'error', ... }
@@ -30,17 +31,15 @@ function App() {
   const selectedRoom = studyRooms[roomIndex];
   const selectedTime = new Date(filterValue);
   const hasValidTime = !Number.isNaN(selectedTime.getTime());
-  const roomStatus = hasValidTime ? getRoomStatus(reservations, selectedRoom.RoomID, selectedTime) : null;
+  const roomStatus = hasValidTime && selectedRoom ? getRoomStatus(reservations, selectedRoom.RoomID, selectedTime) : null;
 
   /* ---------- Session ---------- */
 
-  const handleLogin = (student) => {
-    setCurrentUser(student);
-    setView('home');
-  };
-
   const handleLogout = () => {
     setCurrentUser(null);
+    setToken(null);
+    setStudyRooms([]);
+    setReservations([]);
     setModal(null);
   };
 
@@ -48,6 +47,50 @@ function App() {
 
   const closeModal = () => setModal(null);
   const showError = (message) => setModal({ type: 'error', message });
+
+  /* ---------- Server data ---------- */
+
+  const handleApiError = (error) => {
+    if (error.status === 401) return handleLogout(); // token expired: back to sign in
+    return showError(error.message);
+  };
+
+  const refresh = async (authToken = token) => {
+    try {
+      const data = await loadData(authToken);
+      setStudyRooms(data.rooms);
+      setReservations(data.reservations);
+    } catch (error) {
+      handleApiError(error);
+    }
+  };
+
+  // Save a change, then reload so the screen matches the database
+  const save = async (change) => {
+    setBusy(true);
+    try {
+      await change();
+      closeModal();
+      await refresh();
+    } catch (error) {
+      await refresh(); // someone else may have taken the slot
+      handleApiError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogin = (student, authToken) => {
+    setCurrentUser(student);
+    setToken(authToken);
+    setView('home');
+    refresh(authToken);
+  };
+
+  const showView = (nextView) => {
+    setView(nextView);
+    refresh();
+  };
 
   /* ---------- Room selector (incremental counter) ---------- */
 
@@ -65,50 +108,29 @@ function App() {
 
   // Mark empty: ends the student's reservation at the selected time (no pop-up)
   const handleMarkEmpty = () => {
+    if (busy) return undefined;
     if (!hasValidTime) return showError('Choose a valid date and time.');
     if (roomStatus.label === 'Unavailable') return showError(roomStatus.reason);
     if (roomStatus.label === 'Empty') return showError('This room is already empty.');
 
     const { reservation } = roomStatus;
-    if (reservation.UCEmail !== currentUser.UCEmail) {
+    if (!reservation.IsMine) {
       return showError('This room is reserved by another student.');
     }
-    return setReservations((prev) =>
-      prev.map((item) => {
-        if (item.ReservationID !== reservation.ReservationID) return item;
-        return selectedTime <= item.StartTime
-          ? { ...item, ReservationStatus: 'Cancelled' }
-          : { ...item, EndTime: selectedTime };
-      })
+    return save(() =>
+      selectedTime <= reservation.StartTime
+        ? cancelReservation(token, reservation.ReservationID)
+        : updateReservation(token, reservation.ReservationID, reservation.StartTime, selectedTime)
     );
   };
 
-  const handleCreateReservation = (details) => {
-    setReservations((prev) => [
-      ...prev,
-      {
-        ReservationID: getNextId(prev),
-        UCEmail: currentUser.UCEmail,
-        RoomID: selectedRoom.RoomID,
-        ReservationStatus: 'Active',
-        ...details,
-      },
-    ]);
-    closeModal();
-  };
+  const handleCreateReservation = ({ StartTime, EndTime }) =>
+    save(() => createReservation(token, selectedRoom.RoomID, StartTime, EndTime));
 
-  const handleUpdateReservation = (details) => {
-    setReservations((prev) =>
-      prev.map((item) => (item.ReservationID === modal.reservation.ReservationID ? { ...item, ...details } : item))
-    );
-    closeModal();
-  };
+  const handleUpdateReservation = ({ StartTime, EndTime }) =>
+    save(() => updateReservation(token, modal.reservation.ReservationID, StartTime, EndTime));
 
-  const handleCancelReservation = (reservationId) => {
-    setReservations((prev) =>
-      prev.map((item) => (item.ReservationID === reservationId ? { ...item, ReservationStatus: 'Cancelled' } : item))
-    );
-  };
+  const handleCancelReservation = (reservationId) => save(() => cancelReservation(token, reservationId));
 
   /* ---------- Render ---------- */
 
@@ -119,22 +141,22 @@ function App() {
     return <Login onLogin={handleLogin} onSignup={() => setShowSignup(true)} />;
   }
 
-  const myReservations = reservations.filter((item) => item.UCEmail === currentUser.UCEmail);
+  const myReservations = reservations.filter((item) => item.IsMine);
   const statusClass = roomStatus ? `status-${roomStatus.label.toLowerCase()}` : '';
-  const occupiedByYou = roomStatus?.reservation?.UCEmail === currentUser.UCEmail;
+  const occupiedByYou = Boolean(roomStatus?.reservation?.IsMine);
 
   return (
     <div className="app">
       <header className="app-header">
         <h1>Bearcat Study Portal</h1>
         <nav>
-          <button type="button" className={view === 'home' ? 'nav-link active' : 'nav-link'} onClick={() => setView('home')}>
+          <button type="button" className={view === 'home' ? 'nav-link active' : 'nav-link'} onClick={() => showView('home')}>
             Home
           </button>
           <button
             type="button"
             className={view === 'reservations' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('reservations')}
+            onClick={() => showView('reservations')}
           >
             My Reservations
           </button>
@@ -146,7 +168,12 @@ function App() {
       </header>
 
       <main className="app-main">
-        {view === 'home' ? (
+        {!selectedRoom ? (
+          <section className="panel">
+            <p className="muted">Loading rooms…</p>
+            <button type="button" className="btn btn-outline" onClick={() => refresh()}>Retry</button>
+          </section>
+        ) : view === 'home' ? (
           <section className="panel">
             <h2>Room availability</h2>
 
@@ -210,6 +237,7 @@ function App() {
           room={selectedRoom}
           initialStart={selectedTime}
           reservations={reservations}
+          busy={busy}
           onConfirm={handleCreateReservation}
           onCancel={closeModal}
         />
@@ -220,6 +248,7 @@ function App() {
           reservation={modal.reservation}
           initialStart={modal.reservation.StartTime}
           reservations={reservations}
+          busy={busy}
           onConfirm={handleUpdateReservation}
           onCancel={closeModal}
         />

@@ -1,8 +1,6 @@
 import { useState } from 'react';
+import { login } from '../api';
 import { ADMIN_CREDENTIALS, STUDENT_PASSWORD, students } from '../data/DummyData';
-
-// Set at build time (see deploy-web.yml and docker-compose.yml); falls back to a local API
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
 {/* Sign-in page with hard-coded credentials */}
 function Login({ onLogin, onSignup }) {
@@ -43,27 +41,10 @@ function Login({ onLogin, onSignup }) {
     }
 
     try {
-      const response = await fetch(`${API_URL}/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json', 
-        },
-        body: JSON.stringify({ 
-          user_email: student.UCEmail,
-        }),
-    });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setError(data.detail || 'Login failed.');
-        return;
-      }
-
-      onLogin(student);
-
+      const { access_token: token } = await login(student.UCEmail);
+      onLogin(student, token);
     } catch (error) {
-      setError('An error occurred during login. Please try again.');
+      setError(error.message);
     } finally {
       setLoading(false);
     }

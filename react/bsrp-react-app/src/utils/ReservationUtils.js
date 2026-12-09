@@ -62,7 +62,7 @@ export const checkAvailability = (reservations, roomId, start, end, ignoreId = n
   }
   const conflict = reservations.find(
     (reservation) =>
-      reservation.ReservationStatus === 'Active' &&
+      reservation.ReservationStatus === 'Confirmed' &&
       reservation.RoomID === roomId &&
       reservation.ReservationID !== ignoreId &&
       overlaps(start, end, reservation.StartTime, reservation.EndTime)
@@ -83,7 +83,7 @@ export const getRoomStatus = (reservations, roomId, time) => {
   }
   const reservation = reservations.find(
     (item) =>
-      item.ReservationStatus === 'Active' &&
+      item.ReservationStatus === 'Confirmed' &&
       item.RoomID === roomId &&
       item.StartTime <= time &&
       time < item.EndTime

@@ -54,6 +54,10 @@ class UpdateReservationRequest(BaseModel):
     new_end_datetime: datetime = None
 
 
+class CancelReservationRequest(BaseModel):
+    reservation_id: uuid.UUID
+
+
 class LoginRequest(BaseModel):
     user_email: str
 
@@ -129,6 +133,33 @@ def validate_room_ID(room_id):
         return True
 
     return False
+
+
+# Query helpers
+# -----------------------------------------------
+# Column aliases keep the JSON keys readable (Postgres lowercases unquoted names)
+RESERVATION_COLUMNS = """
+    ReservationID AS "ReservationID",
+    RoomID AS "RoomID",
+    StartDateTime AS "StartDateTime",
+    EndDateTime AS "EndDateTime",
+    ReservationStatus AS "ReservationStatus"
+"""
+
+
+def run_transaction(work):
+    """
+    Runs work(cursor) in one transaction and always closes the connection
+    """
+    conn = get_db_conn()
+    try:
+        with conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                return work(cur)
+    except psycopg2.Error:
+        raise HTTPException(500, "Database error")
+    finally:
+        conn.close()
 
 
 # Connection Management
@@ -255,6 +286,7 @@ def request_reservation(request: BookReservationRequest, current_user: str = Dep
         SELECT * FROM Reservation 
         WHERE 
             RoomID = %(room_id)s and
+            ReservationStatus = 'Confirmed' and
             StartDateTime < %(end)s and 
             EndDateTime > %(start)s 
     """
@@ -376,6 +408,49 @@ def update_reservation(request: UpdateReservationRequest, current_user: str = De
     return request.reservation_id
 
 
+@app.post("/cancel_reservation")
+def cancel_reservation(request: CancelReservationRequest, current_user: str = Depends(get_current_user)):
+    def cancel(cur):
+        cur.execute(
+            "UPDATE Reservation SET ReservationStatus = 'Cancelled' WHERE ReservationID = %s",
+            (request.reservation_id,),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(400, "ReservationID could not be found")
+
+    run_transaction(cancel)
+    return request.reservation_id
+
+
+@app.get("/rooms")
+def get_rooms(current_user: str = Depends(get_current_user)):
+    def select(cur):
+        cur.execute(
+            """
+            SELECT RoomID AS "RoomID", RoomNumber AS "RoomNumber", Capacity AS "Capacity",
+                HasWhiteboard AS "HasWhiteboard", HasTV AS "HasTV"
+            FROM StudyRoom ORDER BY RoomNumber
+            """
+        )
+        return cur.fetchall()
+
+    return run_transaction(select)
+
+
+@app.get("/get_reservations")
+def get_reservations(current_user: str = Depends(get_current_user)):
+    """
+    Every confirmed booking, for room availability. Deliberately leaves out who booked it.
+    """
+    def select(cur):
+        cur.execute(
+            f"SELECT {RESERVATION_COLUMNS} FROM Reservation WHERE ReservationStatus = 'Confirmed'"
+        )
+        return cur.fetchall()
+
+    return run_transaction(select)
+
+
 @app.get("/get_my_reservations")
 def get_my_reservations(request: GetMyReservationsRequest = Depends(), current_user: str = Depends(get_current_user)):
     if current_user and not validate_user(current_user):
@@ -389,8 +464,8 @@ def get_my_reservations(request: GetMyReservationsRequest = Depends(), current_u
     query_args = []
 
     sql = """
-        SELECT * FROM Reservation WHERE 1 = 1
-    """
+        SELECT {columns} FROM Reservation WHERE 1 = 1
+    """.format(columns=RESERVATION_COLUMNS)
 
     if current_user:
         sql += " AND UCEmail = %s"
@@ -408,15 +483,8 @@ def get_my_reservations(request: GetMyReservationsRequest = Depends(), current_u
         sql += " AND EndDateTime < %s"
         query_args.append(request.end_datetime)
 
-    conn = get_db_conn()
-    try:
-        with conn:
-            with conn.cursor() as cur:
-                cur.execute(sql, query_args)
-                result = cur.fetchall()
-    except:
-        raise HTTPException(500, "Database error")
-    finally:
-        conn.close()
+    def select(cur):
+        cur.execute(sql, query_args)
+        return cur.fetchall()
 
-    return result
+    return run_transaction(select)

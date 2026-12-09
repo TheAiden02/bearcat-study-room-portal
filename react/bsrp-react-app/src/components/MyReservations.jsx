@@ -1,29 +1,9 @@
 import { formatDate, formatTime } from '../utils/ReservationUtils';
 
-// Retrieve the signed-in student's reservations from the API
-// TODO: Connect to authentication token once API login is implemented
-async function fetchMyReservations(token) {
-  const response = await fetch(
-    "http://127.0.0.1:8000/get_my_reservations",
-    {
-      method: "GET",
-      headers: {
-        "Authorization": `Bearer ${token}`,
-      }
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch reservations: ${response.status} ${response.statusText}`);
-  }
-
-  return await response.json();
-}
-
 // Lists the signed-in student's upcoming and previous reservations
 function MyReservations({ reservations, rooms, onEdit, onCancel }) {
   const now = new Date();
-  const isUpcoming = (item) => item.ReservationStatus === 'Active' && item.EndTime > now;
+  const isUpcoming = (item) => item.ReservationStatus === 'Confirmed' && item.EndTime > now;
 
   const upcoming = reservations.filter(isUpcoming).sort((a, b) => a.StartTime - b.StartTime);
   const previous = reservations.filter((item) => !isUpcoming(item)).sort((a, b) => b.StartTime - a.StartTime);
@@ -37,7 +17,7 @@ function MyReservations({ reservations, rooms, onEdit, onCancel }) {
         <strong>Room {getRoomNumber(item.RoomID)}</strong>
         <p>{formatDate(item.StartTime)}</p>
         <p>{formatTime(item.StartTime)} – {formatTime(item.EndTime)}</p>
-        <p className="muted">{item.NoisePreference}{item.ReservationStatus === 'Cancelled' ? ' (Cancelled)' : ''}</p>
+        {item.ReservationStatus === 'Cancelled' && <p className="muted">Cancelled</p>}
       </div>
       {showActions && (
         <div className="card-actions">
